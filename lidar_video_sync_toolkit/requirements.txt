@@ -1,0 +1,5 @@
+numpy>=1.19.0
+open3d>=0.13.0
+opencv-python>=4.5.0
+mcap>=0.4.0
+unitree_sdk2py
