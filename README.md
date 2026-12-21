@@ -22,11 +22,13 @@ Launch file for recording: [recorder_sdk2.launch.py](lidar_video_sync_toolkit/la
 flowchart LR
     Cam[Unitree Camera] --> Rec[Recorder]
     Lid[ROS 2 LiDAR] --> Rec
-    Rec --> Session[Recorded Session]
-    Session --> Sync[Synchronizer]
-    Session --> Rviz[RViz Player]
-    Session --> Vis[Open3D Visualizer]
-    Session --> Bag[rosbag2 Exporter]
+    Rec --> Vid[Video + Timestamps]
+    Rec --> LData[LiDAR + Timestamps]
+    Vid --> Sync[Synchronizer]
+    LData --> Sync
+    LData --> Rviz[RViz Player]
+    LData --> Vis[Open3D Visualizer]
+    LData --> Bag[rosbag2 Exporter]
 ```
 
 ## Installation
@@ -34,11 +36,13 @@ flowchart LR
 Clone the repository into a ROS 2 workspace, install the rosbag2 MCAP and Python dependencies, and build:
 
 ```bash
+mkdir -p ~/ros2_ws/src
 cd ~/ros2_ws/src
 git clone https://github.com/jinfengw03/lidar_video_sync_toolkit.git
 sudo apt install ros-${ROS_DISTRO}-rosbag2-py ros-${ROS_DISTRO}-rosbag2-storage-mcap
 pip install -r lidar_video_sync_toolkit/lidar_video_sync_toolkit/requirements.txt
 
+source /opt/ros/${ROS_DISTRO}/setup.bash
 cd ~/ros2_ws
 colcon build --packages-select lidar_video_sync_toolkit
 source install/setup.bash
@@ -64,6 +68,8 @@ ros2 launch lidar_video_sync_toolkit recorder_sdk2.launch.py \
     video_fps:=21
 ```
 
+Launch arguments:
+
 | Argument | Default | Description |
 | --- | --- | --- |
 | `output_base_dir` | `~/Videos` | Parent directory for `YYYYMMDD_HHMMSS/` session folders. |
@@ -73,7 +79,7 @@ ros2 launch lidar_video_sync_toolkit recorder_sdk2.launch.py \
 
 ### Synchronization
 
-Matches video and LiDAR frames within `--tolerance` seconds (`video2lidar` or `lidar2video`), writes pairs and extracted assets under `session/synced/`, and writes the annotated video to `session/video/<video_stem>_synced.mp4`.
+Matches video and LiDAR frames within `--tolerance` seconds (`video2lidar` or `lidar2video`), writes the pairs CSV, matched video frames, and copied LiDAR scans under `session/synced/`, and writes the annotated video to `session/video/<video_stem>_synced.mp4`.
 
 ```bash
 ros2 run lidar_video_sync_toolkit sync_and_export \
@@ -130,7 +136,7 @@ Controls: `Space` play/pause, `N`/`B` next/previous frame, `C` cycle `intensity`
 
 ### rosbag2 Export
 
-Converts `.bin` frames and a timestamp CSV into a rosbag2 directory using MCAP storage. Parsed timestamps are written to both the `PointCloud2` header and the bag record timestamp.
+Converts `.bin` frames and a timestamp CSV into a rosbag2 directory using MCAP storage. Parsed timestamps are written to both the `PointCloud2` header and the bag record timestamp. Supported timestamp CSV formats are `frame_id,sec,nanosec` (integer seconds and nanoseconds), `frame_id,sec_decimal`, and single-column `sec_decimal`.
 
 ```bash
 ros2 run lidar_video_sync_toolkit bag_lidar_from_bins \
@@ -177,7 +183,7 @@ session/
 
 ## Timing
 
-- The recorder stamps data with the node ROS clock: video immediately after `GetImageSample()` returns and LiDAR on `PointCloud2` callback arrival. These are host-side timestamps, not hardware exposure or scan-start times.
+- Both streams are stamped on the host using the node ROS clock: video immediately after `GetImageSample()` returns, and LiDAR on `PointCloud2` callback arrival.
 - `play_lidar_rviz` uses fixed-rate playback. Use `ros2 bag play` on an exported rosbag2 MCAP bag to replay saved message timestamps.
 
 ## Testing
