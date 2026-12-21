@@ -7,6 +7,7 @@
   <maintainer email="jinfeng.wang25@gmail.com">Jinfeng Wang</maintainer>
   <author email="jinfeng.wang25@gmail.com">Jinfeng Wang</author>
   <license>MIT</license>
+  <license>Apache-2.0</license>
 
   <depend>rclpy</depend>
   <depend>sensor_msgs</depend>

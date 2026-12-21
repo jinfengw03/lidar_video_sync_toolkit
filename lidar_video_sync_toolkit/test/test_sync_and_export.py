@@ -54,8 +54,26 @@ def test_read_timestamps_ns_preserves_nanoseconds(tmp_path: Path):
 def test_read_timestamps_ns_rejects_out_of_range_nanosec(tmp_path: Path):
     p = tmp_path / "bad.csv"
     _write_ts_csv(p, [(0, 1765600000, 1_000_000_000)])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"line 2"):
         se.read_timestamps_ns(p)
+
+    # Strict 2-column parsing must never fall back to frame_idx
+    p2 = tmp_path / "bad2.csv"
+    p2.write_text("frame_idx,ts\n0,invalid_ts\n")
+    with pytest.raises(ValueError, match=r"line 2"):
+        se.read_timestamps_ns(p2)
+
+    # Malformed 3-column row after valid header must raise with line number
+    p3 = tmp_path / "bad3.csv"
+    p3.write_text("frame_idx,sec,nanosec\n0,1765600000,0\n1,oops,5\n")
+    with pytest.raises(ValueError, match=r"line 3"):
+        se.read_timestamps_ns(p3)
+
+    # Reject >3 columns
+    p4 = tmp_path / "bad4.csv"
+    p4.write_text("0,1,2,3\n")
+    with pytest.raises(ValueError, match=r"line 1.*expected 1, 2, or 3"):
+        se.read_timestamps_ns(p4)
 
 
 def test_resolve_video_timestamps_prefers_stem_and_falls_back(tmp_path: Path, capsys):

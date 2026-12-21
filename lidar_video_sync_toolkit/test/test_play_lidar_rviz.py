@@ -46,6 +46,36 @@ def test_read_timestamps_legacy_formats(tmp_path: Path):
     assert plr.read_timestamps(two_col) == pytest.approx([100.25, 100.50])
 
 
+def test_read_timestamps_strict_validation_with_line_numbers(tmp_path: Path):
+    # Two-column row with invalid timestamp must NOT fall back to frame_idx (0)
+    bad_two_col = tmp_path / "bad_two.csv"
+    bad_two_col.write_text("frame_idx,ts\n0,not_a_number\n")
+    with pytest.raises(ValueError, match=r"line 2"):
+        plr.read_timestamps_ns(bad_two_col)
+
+    # Second header-like row after line 1 must fail with line number
+    bad_three_col = tmp_path / "bad_three.csv"
+    bad_three_col.write_text(
+        "frame_idx,sec,nanosec\n"
+        "0,1765600000,100\n"
+        "1,bad,200\n"
+    )
+    with pytest.raises(ValueError, match=r"line 3"):
+        plr.read_timestamps_ns(bad_three_col)
+
+    # Out-of-range nanosec includes line number
+    bad_nsec = tmp_path / "bad_nsec.csv"
+    bad_nsec.write_text("frame_idx,sec,nanosec\n0,1765600000,1000000000\n")
+    with pytest.raises(ValueError, match=r"line 2"):
+        plr.read_timestamps_ns(bad_nsec)
+
+    # Too many columns
+    too_many = tmp_path / "too_many.csv"
+    too_many.write_text("0,1,2,3\n")
+    with pytest.raises(ValueError, match=r"line 1.*expected 1, 2, or 3"):
+        plr.read_timestamps_ns(too_many)
+
+
 def test_normalize_time_units():
     ms = [1765600000000.0, 1765600000100.0, 1765600000200.0]
     assert plr.normalize_time_units(ms) == pytest.approx([1765600000.0, 1765600000.1, 1765600000.2])

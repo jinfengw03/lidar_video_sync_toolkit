@@ -44,6 +44,12 @@ def test_inspect_timestamps_detects_duplicates_decreasing_and_invalid():
     assert report["decreasing_indices"] == [2, 4]
     assert report["invalid_indices"] == [4]
 
+    # Non-adjacent duplicate must also be detected globally
+    report_global = bag.inspect_timestamps_ns([100, 200, 100, 300, 200])
+    assert report_global["duplicate_indices"] == [2, 4]
+    assert report_global["decreasing_indices"] == [2, 4]
+    assert report_global["invalid_indices"] == []
+
 
 def test_write_bag_preserves_timestamps_with_mock_rosbag2(tmp_path: Path, capsys):
     bin0 = tmp_path / "frame_000000.bin"

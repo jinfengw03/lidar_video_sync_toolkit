@@ -127,6 +127,24 @@ def lidar_msg_to_numpy(
     width = int(getattr(msg, 'width', 0))
     row_step = int(getattr(msg, 'row_step', 0))
 
+    if height < 0 or width < 0:
+        raise ValueError(f'Invalid PointCloud2 dimensions: height={height}, width={width}')
+
+    min_row_bytes = width * point_step
+    if row_step < min_row_bytes:
+        raise ValueError(
+            f'Invalid row_step={row_step} < width * point_step ({min_row_bytes})'
+        )
+    expected_bytes = height * row_step
+    if len(raw_bytes) < expected_bytes:
+        raise ValueError(
+            f'PointCloud2 buffer too short: got {len(raw_bytes)} bytes, '
+            f'expected at least {expected_bytes}'
+        )
+
+    if height == 0 or width == 0:
+        return np.empty((0, len(names)), dtype=np.float32)
+
     struct_dtype = np.dtype({
         'names': names,
         'formats': formats,
@@ -134,39 +152,17 @@ def lidar_msg_to_numpy(
         'itemsize': point_step,
     })
 
-    if height > 1 and width > 0:
-        min_row_bytes = width * point_step
-        effective_row_step = row_step if row_step > 0 else min_row_bytes
-        if effective_row_step < min_row_bytes:
-            raise ValueError(
-                f'Invalid row_step={effective_row_step} < width * point_step ({min_row_bytes})'
-            )
-        expected_bytes = height * effective_row_step
-        if len(raw_bytes) < expected_bytes:
-            raise ValueError(
-                f'PointCloud2 buffer too short: got {len(raw_bytes)} bytes, '
-                f'expected at least {expected_bytes}'
-            )
-        if effective_row_step == min_row_bytes:
-            structured = np.frombuffer(
-                raw_bytes[:expected_bytes], dtype=struct_dtype, count=height * width
-            )
-        else:
-            rows = np.frombuffer(
-                raw_bytes[:expected_bytes], dtype=np.uint8
-            ).reshape(height, effective_row_step)
-            packed = np.ascontiguousarray(rows[:, :min_row_bytes])
-            structured = np.frombuffer(
-                packed, dtype=struct_dtype, count=height * width
-            )
-    else:
-        num_points = len(raw_bytes) // point_step
-        if width > 0 and height == 1 and width < num_points:
-            num_points = width
-        if num_points == 0:
-            return np.empty((0, len(names)), dtype=np.float32)
+    if row_step == min_row_bytes:
         structured = np.frombuffer(
-            raw_bytes[:num_points * point_step], dtype=struct_dtype, count=num_points
+            raw_bytes[:expected_bytes], dtype=struct_dtype, count=height * width
+        )
+    else:
+        rows = np.frombuffer(
+            raw_bytes[:expected_bytes], dtype=np.uint8
+        ).reshape(height, row_step)
+        packed = np.ascontiguousarray(rows[:, :min_row_bytes])
+        structured = np.frombuffer(
+            packed, dtype=struct_dtype, count=height * width
         )
 
     out = np.empty((structured.shape[0], len(names)), dtype=np.float32)
@@ -281,6 +277,9 @@ class LidarVideoRecorderSDK2(Node):
                 return
             self._cleaned_up = True
             self.video_thread_running = False
+            # Set defer flag BEFORE join() so there is no race window if the
+            # capture thread exits between join()/is_alive() and setting it.
+            self._defer_video_resource_cleanup = True
             thread = self.video_thread
 
         thread_alive = False
@@ -289,13 +288,13 @@ class LidarVideoRecorderSDK2(Node):
             thread_alive = thread.is_alive()
 
         if thread_alive:
-            with self._cleanup_lock:
-                self._defer_video_resource_cleanup = True
             self.get_logger().warn(
                 'Video capture thread did not stop within timeout; deferring '
                 'video writer/timestamp release to capture thread exit.'
             )
         else:
+            # Safe and idempotent: _release_video_resources() holds video_ts_lock
+            # and clears handles to None on first release.
             self._release_video_resources()
 
         with self.lidar_ts_lock:

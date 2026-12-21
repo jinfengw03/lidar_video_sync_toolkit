@@ -24,8 +24,9 @@ import bisect
 import csv
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
+import re
 import shutil
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import cv2
 
@@ -43,44 +44,82 @@ def _decimal_seconds_to_ns(raw_value: str) -> int:
     return int((dec * _NS_DECIMAL).to_integral_value(rounding=ROUND_HALF_UP))
 
 
-def read_timestamps_ns(csv_path: Path) -> List[Tuple[int, int]]:
-    """Read timestamp CSV into ``(frame_idx, timestamp_ns)`` tuples.
+_HEADER_CELL_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_ .\-/]*$")
 
-    Supports ``frame_idx,sec,nanosec`` (exact integer arithmetic) as well as
-    legacy ``frame_idx,sec`` and single-column ``sec`` rows.
+
+def _is_header_row(row: Sequence[str]) -> bool:
+    """Return True only when every non-empty cell looks like a column header."""
+    non_empty = [cell.strip() for cell in row if cell.strip()]
+    return bool(non_empty) and all(_HEADER_CELL_RE.match(cell) for cell in non_empty)
+
+
+def read_timestamps_ns(csv_path: Path) -> List[Tuple[int, int]]:
+    """Read timestamp CSV strictly into ``(frame_idx, timestamp_ns)`` tuples.
+
+    Supported formats (optional single textual header on the first non-empty line):
+      - 3 columns: ``frame_idx,sec,nanosec`` (exact integer arithmetic)
+      - 2 columns: ``frame_idx,timestamp_sec`` (strictly parses column 2; never falls back to frame_idx)
+      - 1 column: ``timestamp_sec``
     """
     ts: List[Tuple[int, int]] = []
+    saw_non_empty = False
     with csv_path.open("r", newline="") as f:
         reader = csv.reader(f)
-        for row in reader:
+        for line_no, row in enumerate(reader, start=1):
             if not row or all(not cell.strip() for cell in row):
                 continue
-            try:
-                if len(row) >= 3:
+            if not saw_non_empty:
+                saw_non_empty = True
+                if _is_header_row(row):
+                    continue
+            if len(row) == 3:
+                try:
                     idx = int(row[0].strip())
                     sec = int(row[1].strip())
                     nsec = int(row[2].strip())
-                    if sec < 0 or nsec < 0 or nsec >= NS_PER_SEC:
-                        raise ValueError(
-                            f"Invalid (sec, nanosec) pair ({sec}, {nsec}) in {csv_path}"
-                        )
-                    ts.append((idx, sec * NS_PER_SEC + nsec))
-                elif len(row) == 2:
+                except ValueError as exc:
+                    raise ValueError(
+                        f"{csv_path}: line {line_no}: invalid 3-column timestamp row {row!r}"
+                    ) from exc
+                if sec < 0 or nsec < 0 or nsec >= NS_PER_SEC:
+                    raise ValueError(
+                        f"{csv_path}: line {line_no}: invalid (sec, nanosec) pair ({sec}, {nsec})"
+                    )
+                ts.append((idx, sec * NS_PER_SEC + nsec))
+            elif len(row) == 2:
+                try:
                     idx = int(row[0].strip())
-                    ts.append((idx, _decimal_seconds_to_ns(row[1])))
-                else:
-                    ts.append((len(ts), _decimal_seconds_to_ns(row[0])))
-            except ValueError:
-                # Skip header rows; propagate only explicit invalid ranges above.
-                if len(row) >= 3:
-                    try:
-                        int(row[0].strip())
-                        int(row[1].strip())
-                        int(row[2].strip())
-                    except ValueError:
-                        continue
-                    raise
-                continue
+                except ValueError as exc:
+                    raise ValueError(
+                        f"{csv_path}: line {line_no}: invalid frame_idx in 2-column row {row!r}"
+                    ) from exc
+                try:
+                    value_ns = _decimal_seconds_to_ns(row[1])
+                except ValueError as exc:
+                    raise ValueError(
+                        f"{csv_path}: line {line_no}: invalid timestamp in column 2: {row[1]!r}"
+                    ) from exc
+                if value_ns < 0:
+                    raise ValueError(
+                        f"{csv_path}: line {line_no}: negative timestamp {row[1]!r}"
+                    )
+                ts.append((idx, value_ns))
+            elif len(row) == 1:
+                try:
+                    value_ns = _decimal_seconds_to_ns(row[0])
+                except ValueError as exc:
+                    raise ValueError(
+                        f"{csv_path}: line {line_no}: invalid timestamp {row[0]!r}"
+                    ) from exc
+                if value_ns < 0:
+                    raise ValueError(
+                        f"{csv_path}: line {line_no}: negative timestamp {row[0]!r}"
+                    )
+                ts.append((len(ts), value_ns))
+            else:
+                raise ValueError(
+                    f"{csv_path}: line {line_no}: expected 1, 2, or 3 columns, got {len(row)}: {row!r}"
+                )
     return ts
 
 

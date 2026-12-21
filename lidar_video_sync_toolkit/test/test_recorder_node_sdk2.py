@@ -167,6 +167,108 @@ def test_lidar_msg_to_numpy_empty_and_validation_errors():
         rec.lidar_msg_to_numpy(bad_offset, ("x",))
 
 
+def test_lidar_msg_to_numpy_unified_buffer_validation():
+    fields = [
+        _FakeField("x", 0, 7),
+        _FakeField("y", 4, 7),
+        _FakeField("z", 8, 7),
+        _FakeField("intensity", 12, 7),
+    ]
+    # height == 1 truncated buffer (declared 4 points = 64 bytes, only 48 bytes present)
+    trunc_1d = _FakeCloudMsg(
+        fields=fields, point_step=16, height=1, width=4, row_step=64, data=b"\x00" * 48
+    )
+    with pytest.raises(ValueError, match="buffer too short"):
+        rec.lidar_msg_to_numpy(trunc_1d, ("x", "y", "z", "intensity"))
+
+    # height == 1 invalid row_step < width * point_step
+    bad_row_step = _FakeCloudMsg(
+        fields=fields, point_step=16, height=1, width=4, row_step=32, data=b"\x00" * 64
+    )
+    with pytest.raises(ValueError, match="Invalid row_step"):
+        rec.lidar_msg_to_numpy(bad_row_step, ("x", "y", "z", "intensity"))
+
+    # height == 1 with row padding (row_step > width * point_step)
+    pts = np.array([[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]], dtype=np.float32)
+    padded_buf = bytearray(48)  # width=2 * point_step=16 = 32 bytes + 16 bytes padding
+    padded_buf[:32] = pts.tobytes()
+    padded_1d = _FakeCloudMsg(
+        fields=fields, point_step=16, height=1, width=2, row_step=48, data=bytes(padded_buf)
+    )
+    out = rec.lidar_msg_to_numpy(padded_1d, ("x", "y", "z", "intensity"))
+    assert np.array_equal(out, pts)
+
+    # height > 1 truncated buffer
+    trunc_2d = _FakeCloudMsg(
+        fields=fields, point_step=16, height=2, width=2, row_step=48, data=b"\x00" * 80
+    )
+    with pytest.raises(ValueError, match="buffer too short"):
+        rec.lidar_msg_to_numpy(trunc_2d, ("x", "y", "z", "intensity"))
+
+
+def test_cleanup_race_boundary_releases_exactly_once():
+    class _FakeLogger:
+        def info(self, msg):
+            pass
+
+        def warn(self, msg):
+            pass
+
+    class _FakeWriter:
+        def __init__(self):
+            self.release_count = 0
+
+        def release(self):
+            self.release_count += 1
+
+    class _FakeFile:
+        def __init__(self):
+            self.closed = False
+            self.close_count = 0
+
+        def close(self):
+            self.closed = True
+            self.close_count += 1
+
+    writer = _FakeWriter()
+    vts_file = _FakeFile()
+    node = rec.LidarVideoRecorderSDK2.__new__(rec.LidarVideoRecorderSDK2)
+    node.get_logger = lambda: _FakeLogger()
+    node.video_writer = writer
+    node.video_filename = "front.mp4"
+    node.video_ts_file = vts_file
+    node.lidar_ts_file = _FakeFile()
+    node.video_ts_lock = threading.Lock()
+    node.lidar_ts_lock = threading.Lock()
+    node._cleanup_lock = threading.Lock()
+    node._cleaned_up = False
+    node._defer_video_resource_cleanup = False
+    node.video_thread_running = True
+
+    exited_during_check = threading.Event()
+
+    def _worker_exiting_at_boundary():
+        # Wait until cleanup() sets video_thread_running = False, then check
+        # _defer_video_resource_cleanup — it MUST ALREADY be True before join() finishes.
+        while node.video_thread_running:
+            time.sleep(0.001)
+        assert node._defer_video_resource_cleanup is True
+        exited_during_check.set()
+        node._release_video_resources()
+
+    t = threading.Thread(target=_worker_exiting_at_boundary)
+    t.start()
+    node.video_thread = t
+
+    node.cleanup(join_timeout=2.0)
+    assert exited_during_check.is_set()
+    assert writer.release_count == 1
+    assert vts_file.close_count == 1
+    assert node.video_writer is None
+    assert node.video_ts_file is None
+    assert node.lidar_ts_file is None
+
+
 def test_cleanup_defers_release_when_capture_thread_alive_and_is_idempotent():
     class _FakeLogger:
         def __init__(self):

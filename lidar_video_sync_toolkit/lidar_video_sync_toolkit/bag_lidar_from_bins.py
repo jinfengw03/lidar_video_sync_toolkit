@@ -116,20 +116,22 @@ def read_timestamps_ns(csv_path: Path) -> List[Tuple[int, int]]:
 
 
 def inspect_timestamps_ns(timestamps_ns: Sequence[int]) -> Dict[str, List[int]]:
-    """Detect negative, duplicate, and decreasing timestamps without altering them."""
+    """Detect negative, duplicate (globally), and decreasing timestamps without altering them."""
     invalid_indices: List[int] = []
     duplicate_indices: List[int] = []
     decreasing_indices: List[int] = []
 
+    seen = set()
     prev: Optional[int] = None
     for idx, t_ns in enumerate(timestamps_ns):
         if t_ns < 0:
             invalid_indices.append(idx)
-        if prev is not None:
-            if t_ns == prev:
-                duplicate_indices.append(idx)
-            elif t_ns < prev:
-                decreasing_indices.append(idx)
+        if t_ns in seen:
+            duplicate_indices.append(idx)
+        else:
+            seen.add(t_ns)
+        if prev is not None and t_ns < prev:
+            decreasing_indices.append(idx)
         prev = t_ns
 
     return {
@@ -242,7 +244,7 @@ def write_bag(
         )
     if report["duplicate_indices"]:
         print(
-            f"Warning: duplicate consecutive timestamps detected at indices "
+            f"Warning: duplicate timestamps detected at indices "
             f"{report['duplicate_indices']}; preserving original timestamps unchanged."
         )
     if report["decreasing_indices"]:
