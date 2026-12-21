@@ -1,0 +1,34 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+build/
+install/
+log/
+dist/
+*.egg-info/
+.eggs/
+.pytest_cache/
+
+# Virtual environments & IDE files
+.venv/
+venv/
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+
+# Locally generated recordings and large media artifacts
+*.mp4
+*.avi
+*.mcap
+*.bag
+*.db3
+*.bin
+*.pcd
+synced/
+lidar_bag/

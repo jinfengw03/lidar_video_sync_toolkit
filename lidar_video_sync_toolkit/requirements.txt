@@ -1,5 +1,11 @@
+# Core Python dependencies
 numpy>=1.19.0
-open3d>=0.13.0
 opencv-python>=4.5.0
-mcap>=0.4.0
-unitree_sdk2py
+
+# Optional dependencies (install according to the workflow you use):
+# open3d>=0.13.0        # Required for Open3D interactive visualizer
+# unitree_sdk2py        # Required for Unitree B2 front-camera capture (recorder_node_sdk2)
+#
+# ROS 2 packages (installed via rosdep / apt, not pip):
+#   rclpy, sensor_msgs, std_msgs, builtin_interfaces,
+#   rosbag2_py, rosbag2_storage_mcap, launch, launch_ros

@@ -2,17 +2,22 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>lidar_video_sync_toolkit</name>
-  <version>0.0.0</version>
-  <description>TODO: Package description</description>
-  <maintainer email="jiachenli@todo.todo">jiachenli</maintainer>
-  <license>TODO: License declaration</license>
+  <version>0.1.0</version>
+  <description>ROS 2 toolkit for synchronized Unitree B2 front-camera video and LiDAR recording, timestamp alignment, RViz/Open3D playback, and rosbag2 MCAP export.</description>
+  <maintainer email="jinfeng.wang25@gmail.com">Jinfeng Wang</maintainer>
+  <author email="jinfeng.wang25@gmail.com">Jinfeng Wang</author>
+  <license>MIT</license>
+  <license>Apache-2.0</license>
 
   <depend>rclpy</depend>
   <depend>sensor_msgs</depend>
-  <exec_depend>mcap</exec_depend>
-  <depend>unitree_go</depend>
-  <depend>unitree_api</depend>
   <depend>std_msgs</depend>
+  <depend>builtin_interfaces</depend>
+
+  <exec_depend>rosbag2_py</exec_depend>
+  <exec_depend>rosbag2_storage_mcap</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

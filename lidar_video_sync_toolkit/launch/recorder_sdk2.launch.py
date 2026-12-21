@@ -12,7 +12,7 @@ def generate_launch_description():
         
         DeclareLaunchArgument(
             'output_base_dir',
-            default_value='/home/jiachenli/Videos',
+            default_value='~/Videos',
             description='Base directory for recordings (timestamped folders created inside)'
         ),
         DeclareLaunchArgument(
